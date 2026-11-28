@@ -6,7 +6,16 @@
         <p class="page-desc">{{ meta.desc }}</p>
       </div>
       <div class="page-actions">
-        <button class="btn primary" data-testid="open-create" type="button" @click="openCreate">
+        <button
+          v-if="meta.key === 'ais_track'"
+          class="btn"
+          data-testid="open-deliveries"
+          type="button"
+          @click="showDeliveries = true"
+        >
+          取证交件明细
+        </button>
+        <button v-if="canCreate" class="btn primary" data-testid="open-create" type="button" @click="openCreate">
           登记{{ meta.entity }}
         </button>
         <button class="btn" data-testid="export" type="button" @click="exportRows">
@@ -60,6 +69,15 @@
             >
               {{ action }}
             </button>
+            <button
+              v-if="meta.key === 'incident_log'"
+              class="link"
+              type="button"
+              :data-testid="`forensic-${row.id}`"
+              @click="openForensic(row)"
+            >
+              取证核对
+            </button>
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -91,6 +109,13 @@
       </form>
     </div>
 
+    <ForensicPanel
+      v-if="forensicIncident"
+      :incident="forensicIncident"
+      @close="closeForensic"
+    />
+    <DeliveryPanel v-if="showDeliveries" @close="showDeliveries = false" />
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
@@ -109,6 +134,8 @@ import {
   runAction as applyAction,
 } from '@/api/backend-service'
 import { fetchJson } from '@/api/client'
+import DeliveryPanel from '@/components/DeliveryPanel.vue'
+import ForensicPanel from '@/components/ForensicPanel.vue'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
@@ -121,6 +148,22 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+
+// 核对包只能由取证引擎签发，不开放通用登记
+const canCreate = meta.key !== 'evidence_package'
+
+// 取证核对：航行事件签发核对包；航迹追踪查看交件明细
+const forensicIncident = ref<EntryRow | null>(null)
+const showDeliveries = ref(false)
+
+function openForensic(row: EntryRow) {
+  forensicIncident.value = row
+}
+
+async function closeForensic() {
+  forensicIncident.value = null
+  await reload()
+}
 
 // 跨模块引用字段（从模块配置读取）
 const refFieldMap: Record<string, string[]> = {
@@ -142,10 +185,13 @@ const refFieldMap: Record<string, string[]> = {
   incident_log: ['voyage_id', 'route_id'],
   discharge: ['voyage_id', 'cargo_manifest_id'],
   season_ban: ['route_id'],
+  evidence_package: ['incident_id', 'voyage_id'],
 }
 const refFields = computed(() => refFieldMap[meta.key] ?? [])
 
 // Pipeline 面板
+const pipelineData = ref<unknown>(null)
+const showPipeline = ref(false)
 const pipelineLabels: Record<string, { label: string; path: string }> = {
   voyage: { label: '航次全程跟踪', path: '/api/pipeline/voyage/' },
   vessel: { label: '船舶运营全景', path: '/api/pipeline/vessel/' },

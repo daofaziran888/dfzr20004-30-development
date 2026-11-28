@@ -16,7 +16,9 @@
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/forensic_routes.py  取证核对包签发/下载/核验/交件接口
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
+│   ├── app/services/forensic.py 取证引擎：签名、快照、交件登记
 │   ├── app/services/base.py     共享服务骨架
 │   └── app/store.py          内存数据仓库与示例数据
 ├── .gitignore
@@ -64,8 +66,9 @@ npm run dev
 | 货损记录 | `cargo_damage` | 货损报告 | 货损品名、损毁程度、发现时间 |
 | 船舶维保 | `maintenance` | 维保记录 | 维保项目、维保周期、上次维保日 |
 | 规费结算 | `toll_fee` | 规费账单 | 费用类型、计费标准、应缴金额 |
-| 航迹追踪 | `ais_track` | 位置报告 | 经度、纬度、航速节 |
+| 航迹追踪 | `ais_track` | 位置报告 | 经度、纬度、定位时间 |
 | 航行事件 | `incident_log` | 事件日志 | 事件类型、发生航段、涉事船舶 |
+| 取证核对包 | `evidence_package` | 核对包 | 包编号、包类型、取证窗口、取证签名 |
 | 卸货交接 | `discharge` | 卸货单 | 卸货港口、收货单位、实卸重量 |
 | 禁限航管理 | `season_ban` | 禁限航令 | 禁航河段、禁航原因、开始时间 |
 
@@ -76,4 +79,19 @@ npm run dev
   `frontend/src/domain/<模块>.ts`，负责各模块的业务逻辑。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 取证核对包
+
+航行事件支持离线取证：在航行事件列表点「取证核对」，圈定取证窗口后签发
+核对包，下载得到带取证签名（HMAC-SHA256）的 JSON 文件，调查员可离线复查
+当时采用了哪些航迹。
+
+- 核对包只包含事件关联航次在指定时间段内的位置报告；签发后内容不再改动，
+  已发出的签名可随时核验当时所用坐标（`/api/forensic/packages/{id}/verify`
+  或 `/api/forensic/verify-file` 上传文件核验）。
+- 船上补报落在取证窗口内的航迹时，航迹追踪自动登记为「待补报」；
+  对原包「再次取证」生成补充包，原包内容保持可复查。
+- 航迹追踪收到带签名的核对包时，先验证关联航次与交件明细，再登记已交与
+  待补报证据；各事件的签名与已交标记互相独立。
+- 取证签名密钥默认使用开发值，部署时用环境变量 `FORENSIC_SECRET` 替换。
 
